@@ -1,0 +1,226 @@
+openapi: 3.0.0
+info:
+  title: Funk Foods Inventory Management API
+  version: 1.0.0
+  description: API for managing inventory, including stock ledger, availability, and adjustments.
+
+paths:
+  /v1/availability/{sku_code}:
+    get:
+      summary: Get Stock Availability
+      tags:
+        - AvailabilityService
+      parameters:
+        - name: sku_code
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The SKU code to check availability for.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+        '404':
+          description: SKU not found
+
+  /v1/ledger-entries:
+    post:
+      summary: Create Stock Ledger Entry
+      tags:
+        - LedgerService
+      description: >
+        An internal, highly-privileged endpoint for creating an immutable entry in the stock ledger.
+        This should only be called by other trusted backend services (e.g., OrderService, StockAdjustmentService)
+        after all business logic and approvals are complete.
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLedgerEntryRequest'
+      responses:
+        '201':
+          description: Ledger entry created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockLedgerEntry'
+        '400':
+          description: Invalid request payload
+
+  /v1/stock-adjustment-requests:
+    post:
+      summary: Create a Stock Adjustment Request (Maker)
+      tags:
+        - StockAdjustmentService
+      description: The 'maker' step. Creates a request for a manual stock adjustment which requires approval.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdjustmentRequest'
+      responses:
+        '202':
+          description: Request created and is pending approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockAdjustmentRequest'
+        '403':
+          description: User does not have permission to create requests.
+
+  /v1/stock-adjustment-requests/{requestId}/approve:
+    post:
+      summary: Approve a Stock Adjustment Request (Checker)
+      tags:
+        - StockAdjustmentService
+      description: The 'checker' step. Approves a pending request, which triggers the creation of the final stock ledger entry.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Request approved and ledger entry created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockLedgerEntry'
+        '403':
+          description: User does not have permission to approve requests.
+        '404':
+          description: Request not found or not in a pending state.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-Service-Token
+
+  schemas:
+    AvailabilityResponse:
+      type: object
+      properties:
+        sku_code:
+          type: string
+        quantity_sellable:
+          type: integer
+        in_stock:
+          type: boolean
+
+    CreateLedgerEntryRequest:
+      type: object
+      required:
+        - sku_id
+        - batch_id
+        - location_id
+        - quantity_change
+        - transaction_type
+        - transaction_id
+      properties:
+        sku_id:
+          type: string
+          format: uuid
+        batch_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        quantity_change:
+          type: integer
+        transaction_type:
+          type: string
+        transaction_id:
+          type: string
+          format: uuid
+
+    StockLedgerEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        entry_id:
+          type: string
+          format: uuid
+        sku_id:
+          type: string
+          format: uuid
+        batch_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        quantity_change:
+          type: integer
+        new_quantity_on_hand:
+          type: integer
+        transaction_type:
+          type: string
+        transaction_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    CreateAdjustmentRequest:
+      type: object
+      required:
+        - sku_id
+        - batch_id
+        - location_id
+        - quantity_change
+        - reason
+      properties:
+        sku_id:
+          type: string
+          format: uuid
+        batch_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        quantity_change:
+          type: integer
+        reason:
+          type: string
+        notes:
+          type: string
+
+    StockAdjustmentRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        requested_by_id:
+          type: string
+          format: uuid
+        # ... other fields from the database schema ...
+        created_at:
+          type: string
+          format: date-time
